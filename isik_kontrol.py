@@ -15,8 +15,17 @@ class IsikKontrol:
         self.faz = YESIL
         self.faz_gecen = 0.0
         self.yesil_suresi = min_yesil if akilli else sabit_yesil
+        self.beklemede = False
         self.kirmizi_sure = {y: 0.0 for y in self.yonler}
         self.son_sayim = {y: 0 for y in self.yonler}
+
+    def mod_degistir(self):
+        self.akilli = not self.akilli
+        self.beklemede = False
+        if self.faz == YESIL:
+            aktif_yon = self.yonler[self.aktif]
+            self.yesil_suresi = (self.yesil_suresi_hesapla(self.son_sayim.get(aktif_yon, 0))
+                                 if self.akilli else self.sabit_yesil)
 
     def yesil_suresi_hesapla(self, adet):
         sure = self.min_yesil + adet * self.arac_basi
@@ -73,6 +82,7 @@ class IsikKontrol:
             if self.faz_gecen >= self.yesil_suresi:
                 if self.akilli and self._sonraki_kol() == self.aktif:
                     self.yesil_suresi = self.faz_gecen + 1
+                    self.beklemede = True
                     return
                 self._faza_gec(SARI)
         elif self.faz == SARI and self.faz_gecen >= self.sari:
@@ -87,3 +97,4 @@ class IsikKontrol:
     def _faza_gec(self, faz):
         self.faz = faz
         self.faz_gecen = 0.0
+        self.beklemede = False

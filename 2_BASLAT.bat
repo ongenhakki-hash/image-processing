@@ -23,7 +23,7 @@ echo ================================================
 set /p secim=Seciminiz: 
 if "%secim%"=="1" python kavsak.py
 if "%secim%"=="2" python kavsak.py --sabit
-if "%secim%"=="3" python kavsak.py --karsilastir & start "" karsilastirma.png
+if "%secim%"=="3" python kavsak.py --karsilastir && start "" karsilastirma.png
 if "%secim%"=="4" python kavsak.py --video videolar/otoyol.avi
 if "%secim%"=="5" python kavsak.py --kamera 0
 if "%secim%"=="6" goto bolge
@@ -36,6 +36,7 @@ goto menu
 
 :bolge
 set /p vid=Video dosyasinin yolu (or. videolar/benim.mp4, kamera icin 0): 
+set "vid=%vid:"=%"
 python bolge_sec.py "%vid%"
 echo Simdi calistirmak icin:  python kavsak.py --video "%vid%"   (kamera icin: python kavsak.py --kamera 0)
 pause

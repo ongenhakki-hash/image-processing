@@ -60,8 +60,11 @@ def panel_ciz(yukseklik, kontrol, bolgeler, mod_bilgi, maske=None, istatistik=No
 
     aktif = kontrol.yonler[kontrol.aktif]
     py(p, f"Aktif kol: {aktif}  [{kontrol.faz}]", (15, 120), 0.55, RENK.get(kontrol.faz, BEYAZ))
-    py(p, f"Kalan: {kontrol.kalan():4.1f} sn   Plan: {kontrol.yesil_suresi:4.1f} sn",
-        (15, 145), 0.5)
+    if kontrol.faz == "YESIL" and getattr(kontrol, "beklemede", False):
+        py(p, "Kalan: diger kollar bos (beklemede)", (15, 145), 0.5)
+    else:
+        py(p, f"Kalan: {kontrol.kalan():4.1f} sn   Plan: {kontrol.yesil_suresi:4.1f} sn",
+            (15, 145), 0.5)
 
     y = 180
     for baslik, bx in [("KOL", 15), ("ARAC", 135), ("ISIK", 192), ("BEKLEME", 228), ("YESIL", 312)]:
@@ -86,11 +89,12 @@ def panel_ciz(yukseklik, kontrol, bolgeler, mod_bilgi, maske=None, istatistik=No
             py(p, satir, (15, y), 0.5)
     if maske is not None:
         y += 15
-        boy = min(PANEL_EN - 30, yukseklik - y - 30)
+        max_h = yukseklik - y - 34
+        boy = min(PANEL_EN - 30, max_h)
         if boy > 60:
-            kucuk = cv2.resize(maske, (boy, boy) if maske.shape[0] == maske.shape[1]
-                               else (boy, int(boy * maske.shape[0] / maske.shape[1])))
-            h = min(kucuk.shape[0], yukseklik - y - 30)
+            hedef_h = boy if maske.shape[0] == maske.shape[1] else max(1, int(boy * maske.shape[0] / maske.shape[1]))
+            kucuk = cv2.resize(maske, (boy, hedef_h))
+            h = min(kucuk.shape[0], max_h)
             py(p, "On plan maskesi (arka plan cikarma):", (15, y + 5), 0.42, GRI)
             p[y + 12:y + 12 + h, 15:15 + kucuk.shape[1]] = cv2.cvtColor(kucuk[:h], cv2.COLOR_GRAY2BGR)
     py(p, "Q:cik P:dur M:mod +/-:hiz", (15, yukseklik - 12), 0.45, GRI)
@@ -98,6 +102,10 @@ def panel_ciz(yukseklik, kontrol, bolgeler, mod_bilgi, maske=None, istatistik=No
 
 
 def simulasyon_calistir(args, akilli, ekran=True, kaydet=None, sure=None, sessiz=False):
+    if not ekran and sure is None:
+        sure = 60.0
+        if not sessiz:
+            print("Bilgi: --ekransiz modda --sure verilmedigi icin 60 sn calistiriliyor.")
     oranlar = {"KUZEY": args.kuzey, "GUNEY": args.guney, "DOGU": args.dogu, "BATI": args.bati}
     kavsak = sim.Kavsak(oranlar, tohum=args.tohum)
     kontrol = IsikKontrol(list(sim.YONLER), akilli=akilli, sabit_yesil=args.sabit_sure)
@@ -112,70 +120,72 @@ def simulasyon_calistir(args, akilli, ekran=True, kaydet=None, sure=None, sessiz
     yazici = None
     duraklat = False
     kare_no = 0
-    while True:
-        bas = time.time()
-        if not duraklat:
-            for _ in range(max(1, int(hiz))):
-                kare = kavsak.ciz()
-                t0 = cv2.getTickCount()
-                maske = bulucu.bul(kare)
-                sayim = {b.ad: b.say(maske) for b in bolgeler}
-                ms = (cv2.getTickCount() - t0) / cv2.getTickFrequency() * 1000
-                olcum_ms = 0.9 * olcum_ms + 0.1 * ms if olcum_ms else ms
-                kontrol.guncelle(dt, sayim)
-                kavsak.adim(dt, kontrol.isik)
-                kare_no += 1
-        if sure and kavsak.zaman >= sure:
-            break
-        if not ekran and not kaydet:
-            continue
+    try:
+        while True:
+            bas = time.time()
+            if not duraklat:
+                for _ in range(max(1, int(hiz))):
+                    kare = kavsak.ciz()
+                    t0 = cv2.getTickCount()
+                    maske = bulucu.bul(kare)
+                    sayim = {b.ad: b.say(maske) for b in bolgeler}
+                    ms = (cv2.getTickCount() - t0) / cv2.getTickFrequency() * 1000
+                    olcum_ms = 0.9 * olcum_ms + 0.1 * ms if olcum_ms else ms
+                    kontrol.guncelle(dt, sayim)
+                    kavsak.adim(dt, kontrol.isik)
+                    kare_no += 1
+            if sure and kavsak.zaman >= sure:
+                break
+            if not ekran and not kaydet:
+                continue
 
-        goster = kare.copy()
-        bolgeleri_ciz(goster, bolgeler, kontrol)
-        M, Y = sim.MERKEZ, sim.YOL_YARI
-        konumlar = {"KUZEY": (M - Y - 30, M - Y - 75), "GUNEY": (M + Y + 30, M + Y + 20),
-                    "BATI": (M - Y - 30, M + Y + 20), "DOGU": (M + Y + 30, M - Y - 75)}
-        for b in bolgeler:
-            x, y = konumlar[b.ad]
-            isik_ciz(goster, x, y, kontrol.isik(b.ad))
-        etiket = {"KUZEY": (M - Y - 5, 25), "GUNEY": (M + 5, sim.BOYUT - 15),
-                  "BATI": (10, M + Y + 25), "DOGU": (sim.BOYUT - 160, M - Y - 10)}
-        for b in bolgeler:
-            yaz(goster, f"{b.ad}: {b.adet} arac", etiket[b.ad], 0.6, (255, 255, 0), 2)
+            goster = kare.copy()
+            bolgeleri_ciz(goster, bolgeler, kontrol)
+            M, Y = sim.MERKEZ, sim.YOL_YARI
+            konumlar = {"KUZEY": (M - Y - 30, M - Y - 75), "GUNEY": (M + Y + 30, M + Y + 20),
+                        "BATI": (M - Y - 30, M + Y + 20), "DOGU": (M + Y + 30, M - Y - 75)}
+            for b in bolgeler:
+                x, y = konumlar[b.ad]
+                isik_ciz(goster, x, y, kontrol.isik(b.ad))
+            etiket = {"KUZEY": (M - Y - 5, 25), "GUNEY": (M + 5, sim.BOYUT - 15),
+                      "BATI": (10, M + Y + 25), "DOGU": (sim.BOYUT - 160, M - Y - 10)}
+            for b in bolgeler:
+                yaz(goster, f"{b.ad}: {b.adet} arac", etiket[b.ad], 0.6, (255, 255, 0), 2)
 
-        gecikme = kavsak.gecikmeler + kavsak.bekleyen_araclar()
-        ist = [f"Sure: {kavsak.zaman:6.0f} sn",
-               f"Gecen arac: {sum(kavsak.gecen_sayisi.values())}",
-               f"Ort. bekleme: {np.mean(gecikme) if gecikme else 0:5.1f} sn / arac",
-               f"Islem: {olcum_ms:.1f} ms/kare ({1000 / max(olcum_ms, 0.01):.0f} FPS)",
-               f"Yontem: {bulucu.ad()}"]
-        ekran_kare = np.hstack([goster, panel_ciz(sim.BOYUT, kontrol, bolgeler,
-                                                  f"Simulasyon  x{hiz:g} hiz", maske, ist)])
-        if kaydet:
-            if yazici is None:
-                h, w = ekran_kare.shape[:2]
-                yazici = cv2.VideoWriter(kaydet, cv2.VideoWriter_fourcc(*"mp4v"), fps / max(1, int(hiz)), (w, h))
-            yazici.write(ekran_kare)
+            gecikme = kavsak.gecikmeler + kavsak.bekleyen_araclar()
+            ist = [f"Sure: {kavsak.zaman:6.0f} sn",
+                   f"Gecen arac: {sum(kavsak.gecen_sayisi.values())}",
+                   f"Ort. bekleme: {np.mean(gecikme) if gecikme else 0:5.1f} sn / arac",
+                   f"Islem: {olcum_ms:.1f} ms/kare ({1000 / max(olcum_ms, 0.01):.0f} FPS)",
+                   f"Yontem: {bulucu.ad()}"]
+            ekran_kare = np.hstack([goster, panel_ciz(sim.BOYUT, kontrol, bolgeler,
+                                                      f"Simulasyon  x{hiz:g} hiz", maske, ist)])
+            if kaydet:
+                if yazici is None:
+                    h, w = ekran_kare.shape[:2]
+                    yazici = cv2.VideoWriter(kaydet, cv2.VideoWriter_fourcc(*"mp4v"), fps / max(1, int(hiz)), (w, h))
+                yazici.write(ekran_kare)
+            if ekran:
+                cv2.imshow("Akilli Kavsak", ekran_kare)
+                bekle = max(1, int(1000 * (dt - (time.time() - bas))))
+                tus = cv2.waitKey(bekle) & 0xFF
+                if tus in (ord("q"), 27):
+                    break
+                if tus == ord("p"):
+                    duraklat = not duraklat
+                if tus == ord("m"):
+                    kontrol.mod_degistir()
+                if tus in (ord("+"), ord("=")):
+                    hiz = min(16, hiz * 2)
+                if tus == ord("-"):
+                    hiz = max(1, hiz / 2)
+                if cv2.getWindowProperty("Akilli Kavsak", cv2.WND_PROP_VISIBLE) < 1:
+                    break
+    finally:
+        if yazici:
+            yazici.release()
         if ekran:
-            cv2.imshow("Akilli Kavsak", ekran_kare)
-            bekle = max(1, int(1000 * (dt - (time.time() - bas))))
-            tus = cv2.waitKey(bekle) & 0xFF
-            if tus in (ord("q"), 27):
-                break
-            if tus == ord("p"):
-                duraklat = not duraklat
-            if tus == ord("m"):
-                kontrol.akilli = not kontrol.akilli
-            if tus in (ord("+"), ord("=")):
-                hiz = min(16, hiz * 2)
-            if tus == ord("-"):
-                hiz = max(1, hiz / 2)
-            if cv2.getWindowProperty("Akilli Kavsak", cv2.WND_PROP_VISIBLE) < 1:
-                break
-    if yazici:
-        yazici.release()
-    if ekran:
-        cv2.destroyAllWindows()
+            cv2.destroyAllWindows()
     tum = kavsak.gecikmeler + kavsak.bekleyen_araclar()
     return {
         "gecen": sum(kavsak.gecen_sayisi.values()),
@@ -233,10 +243,15 @@ def video_calistir(args):
         cap = cv2.VideoCapture(k)
         if not cap.isOpened():
             print(f"HATA: '{k}' acilamadi. Dosya yolu dogru mu?")
+            for a in akislar:
+                a["cap"].release()
             return
         ok, ilk = cap.read()
         if not ok:
             print(f"HATA: '{k}' kare okunamadi.")
+            cap.release()
+            for a in akislar:
+                a["cap"].release()
             return
         anahtar = os.path.basename(str(k))
         tanim = ayar.get(anahtar)
@@ -265,6 +280,9 @@ def video_calistir(args):
             arka = ArkaPlan.kameradan_hesapla(cap, hist=args.hist, karart=args.karanlik)
         if arka is None:
             print(f"HATA: '{k}' icin arka plan olusturulamadi.")
+            cap.release()
+            for a in akislar:
+                a["cap"].release()
             return
         bulucu = OnPlanBulucu(arka, args.yontem, args.esik, args.hist)
         fps = cap.get(cv2.CAP_PROP_FPS) or 25
@@ -276,83 +294,92 @@ def video_calistir(args):
     dt = 1.0 / akislar[0]["fps"]
     yazici, duraklat, gecen_zaman, olcum_ms = None, False, 0.0, 0.0
     hucre_h = 720 if len(akislar) == 1 else 360
-    while True:
-        bas = time.time()
-        if not duraklat:
-            for a in akislar:
-                ok, kare = a["cap"].read()
-                if not ok:
-                    if isinstance(a["kaynak"], int):
-                        return
-                    a["cap"].set(cv2.CAP_PROP_POS_FRAMES, 0)
+    try:
+        while True:
+            bas = time.time()
+            if not duraklat:
+                bitti = False
+                for a in akislar:
                     ok, kare = a["cap"].read()
-                if args.karanlik:
-                    kare = karanlik_yap(kare)
-                t0 = cv2.getTickCount()
-                maske = a["bulucu"].bul(kare)
-                for b, c in zip(a["bolgeler"], a["cizgiler"]):
-                    b.say(maske)
-                    if c:
-                        c.guncelle(b.kutular)
-                ms = (cv2.getTickCount() - t0) / cv2.getTickFrequency() * 1000
-                olcum_ms = 0.9 * olcum_ms + 0.1 * ms if olcum_ms else ms
-                a["son"], a["maske"] = kare, maske
-            kontrol.guncelle(dt, {b.ad: b.adet for b in tum_bolgeler})
-            gecen_zaman += dt
-            if args.sure and gecen_zaman >= args.sure:
-                break
+                    if not ok:
+                        if isinstance(a["kaynak"], int) or (args.ekransiz and not args.sure):
+                            bitti = True
+                            break
+                        a["cap"].set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        ok, kare = a["cap"].read()
+                        if not ok:
+                            bitti = True
+                            break
+                    if args.karanlik:
+                        kare = karanlik_yap(kare)
+                    t0 = cv2.getTickCount()
+                    maske = a["bulucu"].bul(kare)
+                    for b, c in zip(a["bolgeler"], a["cizgiler"]):
+                        b.say(maske)
+                        if c:
+                            c.guncelle(b.kutular)
+                    ms = (cv2.getTickCount() - t0) / cv2.getTickFrequency() * 1000
+                    olcum_ms = 0.9 * olcum_ms + 0.1 * ms if olcum_ms else ms
+                    a["son"], a["maske"] = kare, maske
+                if bitti:
+                    break
+                kontrol.guncelle(dt, {b.ad: b.adet for b in tum_bolgeler})
+                gecen_zaman += dt
+                if args.sure and gecen_zaman >= args.sure:
+                    break
 
-        hucreler = []
+            hucreler = []
+            for a in akislar:
+                olcek = hucre_h / a["son"].shape[0]
+                g = cv2.resize(a["son"], (int(a["son"].shape[1] * olcek), hucre_h))
+                bolgeleri_ciz(g, a["bolgeler"], kontrol, olcek=olcek)
+                for b, c in zip(a["bolgeler"], a["cizgiler"]):
+                    if c:
+                        cv2.line(g, tuple((c.p1 * olcek).astype(int)), tuple((c.p2 * olcek).astype(int)),
+                                 (255, 0, 255), 2)
+                    mx, my = (b.noktalar.mean(axis=0) * olcek).astype(int)
+                    yaz(g, f"{b.ad}: {b.adet} arac", (int(mx) - 80, int(my) + 8), 0.7, (255, 255, 0), 2)
+                hucreler.append(g)
+            if len(hucreler) == 1:
+                sol = hucreler[0]
+            else:
+                gen = max(h.shape[1] for h in hucreler)
+                hucreler = [cv2.copyMakeBorder(h, 0, 0, 0, gen - h.shape[1], cv2.BORDER_CONSTANT)
+                            for h in hucreler]
+                while len(hucreler) < 4:
+                    hucreler.append(np.zeros_like(hucreler[0]))
+                sol = np.vstack([np.hstack(hucreler[:2]), np.hstack(hucreler[2:4])])
+            ist = [f"Islem: {olcum_ms:.1f} ms/kare ({1000 / max(olcum_ms, 0.01):.0f} FPS)",
+                   f"Yontem: {akislar[0]['bulucu'].ad()}"]
+            for a in akislar:
+                for b, c in zip(a["bolgeler"], a["cizgiler"]):
+                    if c:
+                        ist.append(f"{b.ad}: cizgiden gecen {c.gecen}")
+            ekran_kare = np.hstack([sol, panel_ciz(sol.shape[0], kontrol, tum_bolgeler,
+                                                   "Gercek goruntu", akislar[0]["maske"], ist)])
+            if args.kaydet:
+                if yazici is None:
+                    h, w = ekran_kare.shape[:2]
+                    yazici = cv2.VideoWriter(args.kaydet, cv2.VideoWriter_fourcc(*"mp4v"), 1 / dt, (w, h))
+                yazici.write(ekran_kare)
+            if not args.ekransiz:
+                cv2.imshow("Akilli Kavsak", ekran_kare)
+                tus = cv2.waitKey(max(1, int(1000 * (dt - (time.time() - bas))))) & 0xFF
+                if tus in (ord("q"), 27):
+                    break
+                if tus == ord("p"):
+                    duraklat = not duraklat
+                if tus == ord("m"):
+                    kontrol.mod_degistir()
+                if cv2.getWindowProperty("Akilli Kavsak", cv2.WND_PROP_VISIBLE) < 1:
+                    break
+    finally:
+        if yazici:
+            yazici.release()
         for a in akislar:
-            olcek = hucre_h / a["son"].shape[0]
-            g = cv2.resize(a["son"], (int(a["son"].shape[1] * olcek), hucre_h))
-            bolgeleri_ciz(g, a["bolgeler"], kontrol, olcek=olcek)
-            for b, c in zip(a["bolgeler"], a["cizgiler"]):
-                if c:
-                    cv2.line(g, tuple((c.p1 * olcek).astype(int)), tuple((c.p2 * olcek).astype(int)),
-                             (255, 0, 255), 2)
-                mx, my = (b.noktalar.mean(axis=0) * olcek).astype(int)
-                yaz(g, f"{b.ad}: {b.adet} arac", (int(mx) - 80, int(my) + 8), 0.7, (255, 255, 0), 2)
-            hucreler.append(g)
-        if len(hucreler) == 1:
-            sol = hucreler[0]
-        else:
-            gen = max(h.shape[1] for h in hucreler)
-            hucreler = [cv2.copyMakeBorder(h, 0, 0, 0, gen - h.shape[1], cv2.BORDER_CONSTANT)
-                        for h in hucreler]
-            while len(hucreler) < 4:
-                hucreler.append(np.zeros_like(hucreler[0]))
-            sol = np.vstack([np.hstack(hucreler[:2]), np.hstack(hucreler[2:4])])
-        ist = [f"Islem: {olcum_ms:.1f} ms/kare ({1000 / max(olcum_ms, 0.01):.0f} FPS)",
-               f"Yontem: {akislar[0]['bulucu'].ad()}"]
-        for a in akislar:
-            for b, c in zip(a["bolgeler"], a["cizgiler"]):
-                if c:
-                    ist.append(f"{b.ad}: cizgiden gecen {c.gecen}")
-        ekran_kare = np.hstack([sol, panel_ciz(sol.shape[0], kontrol, tum_bolgeler,
-                                               "Gercek goruntu", akislar[0]["maske"], ist)])
-        if args.kaydet:
-            if yazici is None:
-                h, w = ekran_kare.shape[:2]
-                yazici = cv2.VideoWriter(args.kaydet, cv2.VideoWriter_fourcc(*"mp4v"), 1 / dt, (w, h))
-            yazici.write(ekran_kare)
+            a["cap"].release()
         if not args.ekransiz:
-            cv2.imshow("Akilli Kavsak", ekran_kare)
-            tus = cv2.waitKey(max(1, int(1000 * (dt - (time.time() - bas))))) & 0xFF
-            if tus in (ord("q"), 27):
-                break
-            if tus == ord("p"):
-                duraklat = not duraklat
-            if tus == ord("m"):
-                kontrol.akilli = not kontrol.akilli
-            if cv2.getWindowProperty("Akilli Kavsak", cv2.WND_PROP_VISIBLE) < 1:
-                break
-    if yazici:
-        yazici.release()
-    for a in akislar:
-        a["cap"].release()
-    if not args.ekransiz:
-        cv2.destroyAllWindows()
+            cv2.destroyAllWindows()
 
 
 def main():

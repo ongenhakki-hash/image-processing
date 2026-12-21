@@ -21,6 +21,7 @@ kalabalık yol daha uzun yeşil alır.
    Ekranda "Kurulum bitti" yazınca kapat.
 
 > Windows "Bilgisayarınız korundu" uyarısı verirse: **Ek bilgi → Yine de çalıştır**.
+> PyCharm / Terminal (Windows, macOS, Linux) üzerinden kurmak istersen: `pip install -r requirements.txt` *(101 Kurulum ve Çalışma Ortamı)*
 
 ## 2. Çalıştırma
 
@@ -39,7 +40,7 @@ kalabalık yol daha uzun yeşil alır.
 
 Pencere açıkken: **Q** kapat, **P** duraklat, **M** akıllı/sabit mod değiştir, **+ / -** simülasyonu hızlandır/yavaşlat.
 
-Komut satırından da çalışır (klasörün içinde `cmd` açıp): `python kavsak.py`, `python kavsak.py --karsilastir` vb.
+Komut satırından da çalışır (klasörün içinde `cmd` veya PyCharm terminali açıp): `python kavsak.py`, `python kavsak.py --karsilastir` vb.
 
 ## 3. Ekranda ne görüyorsun?
 
@@ -49,31 +50,36 @@ Komut satırından da çalışır (klasörün içinde `cmd` açıp): `python kav
   beklediği ve o kola önerilen yeşil süresi.
 - **Ön plan maskesi:** Bilgisayarın "gördüğü" şey. Beyaz lekeler araçlardır.
 
-## 4. Nasıl çalışıyor? (eğitimdeki konularla)
+## 4. Nasıl çalışıyor? (Geleceği Yazanlar OpenCV 101–501 konularıyla)
+
+Video okuma/yazma (`cv2.VideoCapture`, `cv2.VideoWriter`) ve ekrandaki tüm geometrik çizimler
+(`cv2.rectangle`, `cv2.circle`, `cv2.line`, `cv2.polylines`, `cv2.putText`) *201 Temel OpenCV İşlemleri*
+kapsamındadır. Simülasyonda gerçek kamera etkisi vermek için kareye Gauss gürültüsü eklenir
+*(401 Görüntüye Gürültü Ekleme)*.
 
 Her karede şu adımlar yapılır (`arac_sayici.py`):
 
-1. **Gauss bulanıklaştırma**: kamera gürültüsünü azaltır *(301 Görüntü işleme)*
-2. **Arka plan çıkarma**: boş yolun görüntüsü ile o anki kare arasındaki fark (`cv2.absdiff`).
+1. **Gauss düzleştirme filtresi**: kamera gürültüsünü azaltır (`cv2.GaussianBlur`) *(301)*
+2. **Arka plan çıkarma**: boş yolun görüntüsü ile o anki kare arasındaki fark (`cv2.absdiff`) *(301 Arka Plan Çıkarma)*.
    Boş yol görüntüsü, videodaki karelerin **medyanı** alınarak bulunur. Araçlar hep hareket
    ettiği için medyan "araçsız yol" olur.
-3. **Eşikleme**: fark büyükse piksel beyaz (araç), değilse siyah (`cv2.threshold`)
-4. **Morfolojik işlemler**: açma ile küçük noktalar silinir, kapama ile aracın içi doldurulur *(301)*
-5. **Kontur bulma**: her beyaz leke bir araç adayıdır (`cv2.findContours`) *(401 Nesne tespiti)*
+3. **Eşikleme**: fark büyükse piksel beyaz (araç), değilse siyah (`cv2.threshold`) *(201 Eşikleme)*
+4. **Morfolojik işlemler**: açma ile küçük noktalar silinir, kapama ile aracın içi doldurulur (`cv2.morphologyEx`) *(301)*
+5. **İlgilenilen alan (ROI) ve görüntü konturları**: her kolun şerit maskesi çıkarılır (`cv2.bitwise_and`) ve her beyaz leke kontur olarak bulunur (`cv2.findContours`) *(301 İlgilenilen Alan & Görüntü Konturları)*
 6. **Bölgeye göre sayma**: konturun alanı küçükse gürültüdür. Kuyrukta araçlar birbirine
    yapışırsa leke alanı tek araç alanına bölünerek kaç araç olduğu tahmin edilir.
-7. **Arka planı güncelleme**: sadece araç olmayan pikseller yavaşça güncellenir. Böylece güneş/bulut
+7. **Arka planı güncelleme**: sadece araç olmayan pikseller yavaşça güncellenir (`cv2.accumulateWeighted`). Böylece güneş/bulut
    değişimine uyum sağlanır ama kırmızıda bekleyen araçlar arka plana karışıp kaybolmaz.
 
 Ek ders teknikleri (seçenek olarak açılır):
 
-- **Performans ölçümü** *(201)*: `cv2.getTickCount` ile kare başına işlem süresi ve FPS panelde yazar.
-- **MOG2 arka plan çıkarma** *(301, hareketli nesnelerden arka plan çıkarma)*: `--yontem mog2`.
+- **Performans ölçütleri** *(201)*: `cv2.getTickCount` ve `cv2.getTickFrequency` ile kare başına işlem süresi (ms) ve FPS panelde yazar.
+- **Hareketli nesnelerden arka plan çıkarma — MOG2** *(301)*: `--yontem mog2`.
   Kurması kolay ama kırmızıda uzun süre duran araçları "arka plan" sanıp unutuyor. Simülasyonda
   doğudaki 6 araçlık kuyruk 75 sn bekledikten sonra 0 araç sayıldı. Bu yüzden asıl yöntem olarak
   boş yol farkını kullanıyoruz. Sunumda iyi bir "neden bu yöntemi seçtik" örneği:
   `ekran_goruntuleri/mog2_karsilastirma.png`
-- **Histogram eşitleme** *(301)*: `--hist`. Karanlık görüntüyü aydınlatır. Normal görüntüde 5 araç
+- **Renk uzayı değiştirme ve histogram eşitleme** *(301)*: `--hist`. Görüntü `BGR → YCrCb` renk uzayına çevrilip parlaklık kanalına CLAHE histogram eşitleme uygulanarak karanlık görüntü aydınlatılır. Normal görüntüde 5 araç
   sayılan video karartılınca eşitleme olmadan 1, eşitlemeyle 4 araç sayıldı:
   `ekran_goruntuleri/gece_histogram.png`
 
@@ -109,7 +115,8 @@ Aynı rastgele trafikle (Kuzey yoğun, Batı az), 15 dakikalık simülasyon:
 - **Kendi videon için:** videoyu `videolar` klasörüne koy, menüde **6**'yı seç ve yolu yaz
   (`videolar/videom.mp4`). Açılan pencerede her şeridin etrafına tıklayarak nokta koy,
   **ENTER**'a bas, siyah komut penceresine şeridin adını (KUZEY gibi) ve o alana kaç araç
-  sığdığını yaz. Bütün şeritler bitince **S** ile kaydet. Sonra:
+  sığdığını yaz. (İstersen ardından 2 nokta tıklayıp **C** tuşuyla mor geçiş sayım çizgisi de ekleyebilirsin.)
+  Bütün şeritler bitince **S** ile kaydet. Sonra:
   `python kavsak.py --video videolar/videom.mp4`
 - **4 ayrı kamera/video** (her kol için bir tane):
   `python kavsak.py --video kuzey.mp4 --video guney.mp4 --video dogu.mp4 --video bati.mp4`
@@ -129,13 +136,14 @@ Aynı rastgele trafikle (Kuzey yoğun, Batı az), 15 dakikalık simülasyon:
 - `--hist`: histogram eşitleme (gece)   `--yontem mog2`: MOG2 ile dene
 - `--kaydet demo.mp4`: ekranı videoya kaydet (sunum için)
 
-## 8. Sınırlamalar (dürüst olalım)
+## 8. Sınırlamalar ve Gelecek Adımlar (dürüst olalım)
 
 - 4 kollu kavşak bölümü **simülasyondur**: kavşağa gerçek kamera takamadığımız için tepeden bakan
   kameranın göreceği görüntüyü üretiyoruz. Ama ışık kontrolü araçların konumunu **bilmez**, sadece
   görüntüden OpenCV ile sayar. Gerçek kamerada da aynı kod çalışır.
 - Arka plan çıkarma; gece, yağmur, güçlü gölge ve kamera titremesinde hata yapabilir. Bir sonraki adım
-  olarak eğitimdeki Haar Cascade ya da bir derin öğrenme modeli (YOLO) ile araç tespiti eklenebilir.
+  olarak eğitim serisinin devamındaki **HOG ile Yaya Tespiti** *(401)* kullanılarak yaya geçidi önceliği ve
+  **DNN / SSD Yöntemleriyle Gerçek Zamanlı Nesne Tanıma** *(501)* ile araç/ambulans türü ayrımı eklenebilir.
 - Simülasyonda araçlar sadece düz gider, dönüş yoktur.
 
 ## Dosyalar
